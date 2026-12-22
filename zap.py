@@ -16,7 +16,7 @@ Uso:
   python3 zap.py doctor                               # checa WhatsApp Desktop, banco, chave, ffmpeg
 
 Transcrição de áudio, três jeitos (o script usa o primeiro disponível: openai → gemini → local):
-  {"openai_api_key": "sk-..."}      em ~/.zap-claude/config.json ou variável OPENAI_API_KEY
+  {"openai_api_key": "sk-..."}      em ~/zap-claude/config.json ou variável OPENAI_API_KEY
   {"gemini_api_key": "AIza..."}     ou variável GEMINI_API_KEY
   local, sem conta nenhuma:         brew install whisper-cpp ffmpeg  +  python3 zap.py modelo small
   {"transcricao": "local"}          força o local mesmo havendo chave
@@ -40,7 +40,8 @@ from pathlib import Path
 
 WA = Path.home() / "Library/Group Containers/group.net.whatsapp.WhatsApp.shared"
 DB = WA / "ChatStorage.sqlite"
-CASA = Path(os.environ.get("ZAP_CLAUDE_HOME", Path.home() / ".zap-claude"))
+# Pasta de trabalho: a do próprio script (normalmente ~/zap-claude). config.json, cache/ e modelos/ ficam nela.
+CASA = Path(os.environ.get("ZAP_CLAUDE_HOME") or Path(__file__).resolve().parent)
 CONFIG = CASA / "config.json"
 CACHE_TXT = CASA / "cache" / "transcricoes"
 CACHE_FRAMES = CASA / "cache" / "frames"
@@ -157,7 +158,7 @@ def gemini(caminho, key):
 
 
 def modelo_local():
-    """Caminho do modelo ggml configurado ou o maior que houver em ~/.zap-claude/modelos."""
+    """Caminho do modelo ggml configurado ou o maior que houver em modelos/ ao lado do script."""
     cfg = config().get("whisper_local_model")
     if cfg and Path(cfg).expanduser().exists():
         return Path(cfg).expanduser()
@@ -384,7 +385,7 @@ def cmd_ler(a):
 
 
 def cmd_modelo(a):
-    """Baixa um modelo do whisper.cpp para ~/.zap-claude/modelos."""
+    """Baixa um modelo do whisper.cpp para modelos/ ao lado do script."""
     nome = a.nome
     if nome not in MODELOS_MB:
         sys.exit(f"modelo desconhecido: {nome}. Opções: {', '.join(MODELOS_MB)}")
