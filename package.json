@@ -1,0 +1,16 @@
+{
+  "name": "zap-claude",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Gateway Baileys só-leitura: grava as mensagens do WhatsApp em messages.jsonl para o zap.py ler (Windows ou Mac sem WhatsApp Desktop)",
+  "main": "gateway.js",
+  "scripts": {
+    "start": "node gateway.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.3.0",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4",
+    "qrcode-terminal": "^0.12.0"
+  }
+}

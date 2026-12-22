@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""zap.py — lê o WhatsApp do dono deste Mac pelo banco local do WhatsApp Desktop (SÓ LEITURA).
+"""zap.py — lê o WhatsApp do dono deste computador (SÓ LEITURA). Nunca envia mensagem.
 
-Não usa Baileys, não pareia nada novo e não envia mensagem. Fonte: o banco que o próprio WhatsApp
-Desktop (App Store) mantém em ~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared.
-Enquanto o WhatsApp Desktop estiver aberto e vinculado ao celular, o banco se mantém atualizado.
+Duas fontes, escolhidas sozinhas:
+  Mac com WhatsApp Desktop (App Store): lê o banco que o próprio app mantém em
+    ~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared (histórico completo, mídia já baixada).
+  Windows, ou Mac sem WhatsApp Desktop: lê o messages.jsonl que o gateway.js (Baileys, só leitura) grava
+    nesta pasta. Para isso o gateway precisa estar rodando (INSTALAR-WINDOWS.md).
 
 Uso:
   python3 zap.py chats [filtro]                       # conversas (última msg, não lidas, tipo, nº msgs, nome)
@@ -48,10 +50,21 @@ CACHE_TXT = CASA / "cache" / "transcricoes"
 CACHE_FRAMES = CASA / "cache" / "frames"
 MODELOS = CASA / "modelos"
 VENV = CASA / ".venv"
-VENV_PY = VENV / "bin" / "python"
+WIN = sys.platform == "win32"
+VENV_PY = VENV / ("Scripts/python.exe" if WIN else "bin/python")
+JSONL = CASA / "messages.jsonl"
+NOMES = CASA / "nomes.json"
 HELPER = Path(__file__).resolve().parent / "local_fw.py"
 MODELOS_MB = {"tiny": 75, "base": 145, "small": 485, "medium": 1500, "large-v3": 3100}
 UV_INSTALL = "https://astral.sh/uv/install.sh"
+UV_INSTALL_WIN = "powershell -ExecutionPolicy ByPass -c \"irm https://astral.sh/uv/install.ps1 | iex\""
+
+
+def fonte():
+    """'desktop' (banco do WhatsApp Desktop no Mac) ou 'gateway' (messages.jsonl do gateway.js)."""
+    if not WIN and DB.exists():
+        return "desktop"
+    return "gateway"
 EPOCH = 978307200  # Core Data: segundos desde 2001-01-01
 TZ = datetime.now().astimezone().tzinfo
 
@@ -215,16 +228,21 @@ def audio_do_video(mp4, destino):
 
 
 def transcricao(pk, rel, tipo):
-    """Texto do áudio da mensagem pk (áudio ou vídeo), com cache em disco."""
+    """Texto do áudio da mensagem pk (banco do WhatsApp Desktop)."""
+    return transcricao_arquivo(pk, WA / "Message" / rel if rel else None, tipo)
+
+
+def transcricao_arquivo(chave_cache, arq, tipo):
+    """Texto do áudio (ou da fala do vídeo) em arq, com cache em disco."""
     CACHE_TXT.mkdir(parents=True, exist_ok=True)
-    f = CACHE_TXT / f"{pk}.txt"
+    f = CACHE_TXT / f"{chave_cache}.txt"
     if modo_transcricao() == "local":
-        f = CACHE_TXT / f"{pk}.local.txt"
+        f = CACHE_TXT / f"{chave_cache}.local.txt"
     if f.exists():
         return f.read_text(encoding="utf-8")
-    arq = WA / "Message" / rel if rel else None
     if not arq or not arq.exists():
         return None
+    pk = chave_cache
     if tipo == VIDEO and modo_transcricao() != "local":
         tmp = Path(tempfile.gettempdir()) / f"zap_{pk}.mp3"
         arq = audio_do_video(arq, tmp)
@@ -243,11 +261,14 @@ def transcricao(pk, rel, tipo):
 
 
 def quadros(pk, rel, dur, n):
+    return quadros_arquivo(pk, WA / "Message" / rel if rel else None, dur, n)
+
+
+def quadros_arquivo(chave_cache, arq, dur, n):
     """Extrai n quadros do vídeo para a pasta de cache e devolve os caminhos."""
-    pasta = CACHE_FRAMES / str(pk)
+    pasta = CACHE_FRAMES / str(chave_cache)
     if pasta.exists() and any(pasta.iterdir()):
         return sorted(str(p) for p in pasta.iterdir())
-    arq = WA / "Message" / rel if rel else None
     if not arq or not arq.exists() or not shutil.which("ffmpeg"):
         return []
     pasta.mkdir(parents=True, exist_ok=True)
@@ -270,9 +291,122 @@ def mapa_de_nomes(c):
     return nomes
 
 
+# ── fonte gateway (messages.jsonl) ────────────────────────────────────────────
+
+def carregar_jsonl():
+    if not JSONL.exists():
+        sys.exit(f"ainda não há mensagens: {JSONL} não existe. O gateway está rodando e pareado? "
+                 "(python3 zap.py doctor)")
+    nomes = {}
+    if NOMES.exists():
+        try:
+            nomes = json.loads(NOMES.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            pass
+    regs = []
+    for raw in JSONL.read_text(encoding="utf-8").splitlines():
+        try:
+            r = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        r["chat_nome"] = nomes.get(r["chat"]) or r.get("chat_nome") or r["chat"].split("@")[0]
+        if not r.get("eu"):
+            r["de_nome"] = nomes.get(r["de"]) or r.get("de_nome") or ("~" + r["de"].split("@")[0][-4:])
+        regs.append(r)
+    regs.sort(key=lambda r: r["ts"])
+    return regs
+
+
+def jsonl_tipo(r):
+    return {"audio": AUDIO, "video": VIDEO, "imagem": 1, "documento": 8, "figurinha": 15,
+            "contato": 4, "localizacao": 5, "enquete": 59, "texto": 0}.get(r["tipo"], 0)
+
+
+def jsonl_filtrar(regs, filtro, desde, ate):
+    f = norm(filtro)
+    out = []
+    for r in regs:
+        if f and f not in norm(r["chat_nome"]):
+            continue
+        if desde and r["ts"] < desde.timestamp():
+            continue
+        if ate and r["ts"] > ate.timestamp():
+            continue
+        out.append(r)
+    return out
+
+
+def fmt_ts(ts):
+    return datetime.fromtimestamp(ts, TZ).strftime("%d/%m %H:%M")
+
+
+def jsonl_chats(a):
+    regs = carregar_jsonl()
+    por = {}
+    for r in regs:
+        c = por.setdefault(r["chat"], {"nome": r["chat_nome"], "grupo": r["grupo"], "n": 0, "ult": 0})
+        c["n"] += 1
+        c["ult"] = max(c["ult"], r["ts"])
+    linhas = [c for c in por.values() if norm(a.filtro) in norm(c["nome"])]
+    linhas.sort(key=lambda c: -c["ult"])
+    print("última       tipo        msgs  conversa")
+    for c in linhas[: a.n]:
+        print(f"{fmt_ts(c['ult']):12} {'grupo' if c['grupo'] else 'individual':10} {c['n']:5}  {c['nome']}")
+
+
+def jsonl_resumo(a, desde, ate):
+    regs = jsonl_filtrar(carregar_jsonl(), "", desde, ate)
+    if not a.incluir_minhas:
+        regs = [r for r in regs if not r.get("eu")]
+    por = {}
+    for r in regs:
+        c = por.setdefault(r["chat"], {"nome": r["chat_nome"], "grupo": r["grupo"], "n": 0, "ult": 0, "txt": ""})
+        c["n"] += 1
+        if r["ts"] >= c["ult"]:
+            c["ult"], c["txt"] = r["ts"], r["texto"] or f"[{r['tipo']}]"
+    linhas = sorted(por.values(), key=lambda c: -c["ult"])
+    print(f"desde {desde.strftime('%d/%m %H:%M')}{' até ' + ate.strftime('%d/%m %H:%M') if ate else ''}: "
+          f"{len(linhas)} conversas, {sum(c['n'] for c in linhas)} mensagens{'' if a.incluir_minhas else ' recebidas'}")
+    for c in linhas:
+        print(f"{fmt_ts(c['ult'])}  {'grupo' if c['grupo'] else 'individual':10} {c['n']:4}  {c['nome']}  →  "
+              f"{c['txt'].replace(chr(10), ' ')[:70]}")
+    if not linhas:
+        print("(nada nessa janela)")
+
+
+def jsonl_ler(a, desde, ate):
+    regs = jsonl_filtrar(carregar_jsonl(), a.filtro, desde, ate)[-a.n:]
+    chats = {r["chat"] for r in regs}
+    for r in regs:
+        mtipo = jsonl_tipo(r)
+        quem = "você" if r.get("eu") else (r["de_nome"] if r["grupo"] else r["chat_nome"])
+        corpo = (r["texto"] or "").replace("\n", " ⏎ ")
+        extras = []
+        if r["tipo"] != "texto":
+            rot = r["tipo"]
+            if r.get("dur"):
+                rot += f" {int(r['dur'])}s"
+            arq = CASA / r["arquivo"] if r.get("arquivo") else None
+            if mtipo in (AUDIO, VIDEO) and a.transcrever:
+                t = transcricao_arquivo(r["id"], arq, mtipo)
+                extras.append(f"🎤 {t}" if t else "(mídia não disponível: mensagem do histórico, antes do pareamento)")
+            if mtipo == VIDEO and a.frames:
+                qs = quadros_arquivo(r["id"], arq, r.get("dur"), a.frames)
+                extras.append("quadros: " + (" ".join(qs) if qs else "(ffmpeg ausente ou vídeo não disponível)"))
+            if a.midia and mtipo in COM_ARQUIVO:
+                extras.append(str(arq) if arq and arq.exists() else "(mídia não disponível)")
+            corpo = f"[{rot}] {corpo}".strip()
+        pref = f"{r['chat_nome']} | " if len(chats) > 1 else ""
+        print(f"[{fmt_ts(r['ts'])}] {pref}{quem}: {corpo}" + "".join(f"\n    {e}" for e in extras))
+    if not regs:
+        print("(nada nessa janela)")
+
+
 # ── comandos ──────────────────────────────────────────────────────────────────
 
 def cmd_chats(a):
+    if fonte() == "gateway":
+        return jsonl_chats(a)
     c = conectar()
     q = """select s.ZPARTNERNAME, s.ZSESSIONTYPE, s.ZUNREADCOUNT, count(m.Z_PK), max(m.ZMESSAGEDATE)
            from ZWACHATSESSION s left join ZWAMESSAGE m on m.ZCHATSESSION = s.Z_PK
@@ -288,6 +422,8 @@ def cmd_resumo(a):
     desde, ate = janela(a)
     if not desde:
         desde = datetime.now(TZ) - timedelta(hours=12)
+    if fonte() == "gateway":
+        return jsonl_resumo(a, desde, ate)
     filtros, params = ["m.ZMESSAGEDATE >= ?", "s.ZSESSIONTYPE in (0, 1)", "s.ZCONTACTJID not like 'status%'"], \
         [desde.timestamp() - EPOCH]
     if ate:
@@ -319,6 +455,8 @@ def cmd_ler(a):
     desde, ate = janela(a)
     if not a.filtro and not desde:
         sys.exit("sem filtro de nome, informe uma janela (--horas, --desde)")
+    if fonte() == "gateway":
+        return jsonl_ler(a, desde, ate)
     filtros, params = ["norm(s.ZPARTNERNAME) like ?", "s.ZSESSIONTYPE in (0, 1)", "s.ZCONTACTJID not like 'status%'"], \
         [f"%{norm(a.filtro)}%"]
     if desde:
@@ -367,7 +505,8 @@ def cmd_ler(a):
 
 
 def uv_bin():
-    return shutil.which("uv") or (str(Path.home() / ".local/bin/uv") if (Path.home() / ".local/bin/uv").exists() else None)
+    cand = Path.home() / ".local/bin" / ("uv.exe" if WIN else "uv")
+    return shutil.which("uv") or (str(cand) if cand.exists() else None)
 
 
 def cmd_local(a):
@@ -378,7 +517,7 @@ def cmd_local(a):
     uv = uv_bin()
     if not uv:
         print("instalando o uv (gerenciador de Python, da Astral), uma vez só ...")
-        r = subprocess.run(f"curl -LsSf {UV_INSTALL} | sh", shell=True, capture_output=True)
+        r = subprocess.run(UV_INSTALL_WIN if WIN else f"curl -LsSf {UV_INSTALL} | sh", shell=True, capture_output=True)
         uv = uv_bin()
         if not uv:
             sys.exit(f"não consegui instalar o uv: {r.stderr.decode(errors='replace')[-300:]}")
@@ -408,16 +547,32 @@ def cmd_local(a):
 
 def cmd_doctor(_a):
     ok = lambda b: "OK " if b else "FALTA"
-    app = Path("/Applications/WhatsApp.app").exists()
-    print(f"{ok(app)} WhatsApp Desktop em /Applications")
-    print(f"{ok(DB.exists())} banco do WhatsApp Desktop ({DB})")
-    if DB.exists():
+    print(f"fonte: {fonte()}  ({'banco do WhatsApp Desktop' if fonte() == 'desktop' else 'messages.jsonl do gateway.js'})")
+    if fonte() == "desktop":
+        print(f"OK  WhatsApp Desktop em /Applications" if Path("/Applications/WhatsApp.app").exists() else "FALTA WhatsApp Desktop")
         try:
             c = conectar()
             n, ult = c.execute("select count(*), max(ZMESSAGEDATE) from ZWAMESSAGE").fetchone()
             print(f"OK  leitura do banco: {n} mensagens, última em {fmt(ult) if ult else '-'}")
         except SystemExit as e:
             print(f"FALTA {e}")
+        rodando = subprocess.run(["pgrep", "-x", "WhatsApp"], capture_output=True).returncode == 0
+        print(f"{ok(rodando)} WhatsApp Desktop aberto agora (precisa estar aberto para o banco se atualizar)")
+    else:
+        print(f"{ok(shutil.which('node'))} node (gateway precisa: nodejs.org, versão LTS)")
+        print(f"{ok((CASA / 'node_modules').exists())} dependências do gateway instaladas (npm install)")
+        print(f"{ok((CASA / 'auth' / 'creds.json').exists())} pareado com o celular (auth/creds.json)")
+        if JSONL.exists():
+            regs = carregar_jsonl()
+            print(f"OK  messages.jsonl: {len(regs)} mensagens, última em {fmt_ts(regs[-1]['ts']) if regs else '-'}")
+        else:
+            print("FALTA messages.jsonl (o gateway ainda não gravou nada: está rodando?)")
+        if WIN:
+            r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq node.exe"], capture_output=True, text=True)
+            print(f"{ok('node.exe' in r.stdout)} algum node.exe rodando agora (o gateway)")
+        else:
+            r = subprocess.run(["pgrep", "-f", "gateway.js"], capture_output=True)
+            print(f"{ok(r.returncode == 0)} gateway.js rodando agora")
     print(f"{ok(chave('openai_api_key'))} openai_api_key   {ok(chave('gemini_api_key'))} gemini_api_key   "
           f"(em {CONFIG} ou variável de ambiente)")
     print(f"{ok(VENV_PY.exists())} transcrição local instalada (.venv)   {ok(modelo_local_pronto())} modelo local "
@@ -425,8 +580,6 @@ def cmd_doctor(_a):
     print(f"{ok(shutil.which('ffmpeg'))} ffmpeg (só para vídeo: brew install ffmpeg)")
     modo = modo_transcricao()
     print(f"{ok(modo)} transcrição de áudio: {modo or 'nenhuma configurada (texto funciona; áudio fica sem transcrever)'}")
-    rodando = subprocess.run(["pgrep", "-x", "WhatsApp"], capture_output=True).returncode == 0
-    print(f"{ok(rodando)} WhatsApp Desktop aberto agora (precisa estar aberto para o banco se atualizar)")
 
 
 def main():

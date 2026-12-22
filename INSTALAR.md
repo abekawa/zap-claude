@@ -7,6 +7,12 @@ Regras durante tudo: não altere `zap.py` nem `CLAUDE.md`; nunca envie nada pelo
 envie; não guarde conteúdo de conversas em arquivos, notas ou memória; nunca mostre chaves de API no chat.
 Se algo falhar, abra `SOCORRO.md`, ache o caso e siga o que diz lá.
 
+## Passo 0 — Qual sistema?
+
+Se este computador for **Windows**, pare aqui e siga `INSTALAR-WINDOWS.md`. Se for **Mac**, continue.
+(Mac com macOS anterior a 12.1, que não roda o WhatsApp Desktop, também segue o `INSTALAR-WINDOWS.md`: o gateway
+roda igual no Mac, com `python3` no lugar de `python` e sem o passo do autostart.)
+
 ## Passo 1 — Checar o que já existe
 
 ```bash
@@ -20,7 +26,7 @@ which ffmpeg >/dev/null && echo "ffmpeg: instalado" || echo "ffmpeg: não instal
 
 Diga o resultado em linguagem simples. Depois:
 
-- macOS anterior a 12.1 → pare e avise: o WhatsApp Desktop atual não instala nessa versão. Alternativa em `PLANO-B.md`, só com ajuda de quem preparou o kit.
+- macOS anterior a 12.1 → o WhatsApp Desktop atual não instala nessa versão. Siga `INSTALAR-WINDOWS.md` (o gateway).
 - WhatsApp Desktop não instalado → peça para instalar pela App Store ("WhatsApp Messenger"), abrir e escanear o QR com o celular (WhatsApp → Dispositivos conectados → Conectar dispositivo). Depois continue.
 - App instalado mas banco não encontrado → peça para abrir o WhatsApp Desktop e esperar as conversas aparecerem; tente de novo.
 - `python3` pediu para instalar "ferramentas de linha de comando" → avise que vai aparecer uma janela do macOS; o dono clica em Instalar; espere terminar.

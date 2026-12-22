@@ -37,3 +37,27 @@ Para voltar ao `small`: `python3 ~/zap-claude/zap.py local --modelo small`.
 - "não consegui instalar o uv" → sem internet, ou o `curl` foi bloqueado. Tentar de novo; se persistir, instalar o uv pelo site astral.sh/uv e repetir.
 - "instalação falhou" → mostre as últimas linhas. Em geral é internet. Repetir o comando resolve; ele continua de onde parou.
 - "download do modelo falhou" → internet. Repetir.
+
+## Windows: `node`, `python` ou `git` "não é reconhecido"
+Acabou de instalar pelo winget? O terminal antigo não enxerga. Feche e abra o Claude de novo, ou abra um terminal
+novo. Se persistir, o winget não instalou: baixe o instalador em nodejs.org (LTS), python.org (marque "Add to PATH")
+ou git-scm.com.
+
+## Windows: o QR não apareceu ou está ilegível
+Abra a imagem: `cmd //c start ~/zap-claude/qr.png` (PowerShell: `start ~/zap-claude/qr.png`). O QR expira em ~20 s
+e o arquivo é regravado; se o celular disser "inválido", feche e abra a imagem de novo. Se não existir `qr.png`,
+veja `tail -n 20 ~/zap-claude/gateway.log`: erro `405` ou `428` é versão do WhatsApp recusada; rode
+`cd ~/zap-claude && npm install @whiskeysockets/baileys@latest` e reinicie o gateway.
+
+## Windows: `doctor` diz que o gateway não está rodando
+Inicie escondido: `wscript "$APPDATA/Microsoft/Windows/Start Menu/Programs/Startup/zap-claude.vbs"`. Se o arquivo não
+existir, refaça o passo 4 do INSTALAR-WINDOWS.md. Para ver o motivo de ele ter caído: `tail -n 30 ~/zap-claude/gateway.log`.
+Se o log disser "DESCONECTADO pelo celular": o dono removeu o dispositivo no WhatsApp; apague a pasta `auth/`
+(`rm -rf ~/zap-claude/auth`) e repita o passo 3 (QR).
+
+## Windows: áudio do histórico aparece "mídia não disponível"
+Esperado: mídia anterior ao pareamento não é baixada. Só o que chegar daqui em diante tem arquivo e transcrição.
+
+## Windows: dois gateways ao mesmo tempo
+Sintoma: desconecta e reconecta sem parar. Só pode haver um `node gateway.js`. Feche todos (`taskkill //F //IM node.exe`
+no Git Bash, `taskkill /F /IM node.exe` no PowerShell) e inicie um só pelo `.vbs`.

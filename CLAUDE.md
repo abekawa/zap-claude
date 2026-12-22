@@ -1,8 +1,9 @@
 # WhatsApp deste Mac — regras para o Claude
 
-Esta pasta tem o `zap.py`, que lê o WhatsApp do dono deste Mac pelo banco local do WhatsApp Desktop.
-É **só leitura**: ele não envia mensagem, não marca como lida, não apaga nada. O dono autorizou a leitura
-de todas as conversas dele para que você responda ao que ele pedir.
+Esta pasta tem o `zap.py`, que lê o WhatsApp do dono deste computador: no Mac, pelo banco local do WhatsApp
+Desktop; no Windows, pelo `messages.jsonl` que o `gateway.js` grava (ele precisa estar rodando; `zap.py doctor`
+diz). É **só leitura**: nada aqui envia mensagem, marca como lida ou apaga. O dono autorizou a leitura de todas as
+conversas dele para que você responda ao que ele pedir. No Windows, use `python` no lugar de `python3`.
 
 ## Como usar
 - Diagnóstico quando algo falhar: `python3 ~/zap-claude/zap.py doctor`
