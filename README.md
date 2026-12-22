@@ -33,7 +33,7 @@ Depois de instalado, abra o Claude na pasta `~/zap-claude` e pergunte em portugu
 | WhatsApp Desktop | da App Store, vinculado ao celular, **aberto** (WhatsApp Web no navegador não serve) |
 | Claude | app para Mac com a aba Code (plano Pro ou acima) |
 | Python 3 | o do macOS serve (ele instala as ferramentas de linha de comando se pedir) |
-| Transcrição de áudio | chave OpenAI, chave Gemini, ou `brew install whisper-cpp ffmpeg` para rodar local |
+| Transcrição de áudio | chave OpenAI, chave Gemini, ou `brew install whisper-cpp ffmpeg` para rodar local (em Intel pode compilar por 30 a 60 min) |
 | ffmpeg | só para vídeo e para a transcrição local |
 
 ## Uso manual

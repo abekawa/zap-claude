@@ -59,7 +59,7 @@ O dono cola, salva (Cmd+S), fecha o TextEdit e avisa. Então rode `python3 ~/zap
 ### 3b. Local (whisper.cpp)
 
 1. `brew --version`. Se não houver Homebrew, explique que o dono vai instalá-lo pelo site brew.sh (pede a senha do Mac, demora alguns minutos), dê o comando do site oficial e pare até ele confirmar.
-2. `brew install whisper-cpp ffmpeg` (vários minutos; avise que é normal).
+2. `brew install whisper-cpp ffmpeg`. Em Mac com processador Intel o Homebrew pode ter que compilar dependências (cmake, libomp) e isso leva de 30 a 60 minutos. Avise que é normal, rode em segundo plano e siga para o passo 4 enquanto compila; volte aqui depois.
 3. `python3 ~/zap-claude/zap.py modelo small` (uns 470 MB, uma vez). Mac muito lento → `base` (140 MB).
 4. `python3 ~/zap-claude/zap.py doctor` deve mostrar `OK  whisper-cli`, `OK  modelo local` e `transcrição de áudio: local`.
 
