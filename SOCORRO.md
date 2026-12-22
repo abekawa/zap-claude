@@ -13,7 +13,7 @@ Rode `doctor` e veja a linha "transcrição de áudio":
 - HTTP 401 → chave errada ou revogada. Gerar outra e colar de novo.
 - HTTP 429 ou "insufficient_quota" → conta sem crédito (OpenAI → Billing).
 - `(arquivo não baixado no Mac)` → o WhatsApp Desktop não baixou a mídia. Abrir aquela conversa no WhatsApp Desktop e ligar download automático em Ajustes → Armazenamento e dados.
-- Local: `whisper-cli ausente` → `brew install whisper-cpp`; `sem modelo` → `python3 ~/zap-claude/zap.py modelo small`; `ffmpeg ausente` → `brew install ffmpeg`.
+- Local: `rode python3 zap.py local` → a instalação local não foi feita ou o `.venv` sumiu; rode `python3 ~/zap-claude/zap.py local` de novo. `transcrição local falhou: ...` → mostre a mensagem; quase sempre é falta de internet no primeiro uso do modelo.
 Nunca mostre a chave no chat.
 
 ## Poucas conversas, conversas velhas ou "(nada nessa janela)"
@@ -30,5 +30,10 @@ script. Quase sempre é WhatsApp Desktop ausente ou acesso ao disco.
 O WhatsApp Desktop não tem o contato daquela pessoa do grupo. É normal e melhora com o tempo. Não há o que corrigir.
 
 ## Transcrição local muito lenta
-Troque o modelo: `python3 ~/zap-claude/zap.py modelo base` e, no `config.json`, acrescente
-`"whisper_local_model": "~/zap-claude/modelos/ggml-base.bin"`. Ou use uma chave (INSTALAR.md 3a).
+Troque para um modelo menor: `python3 ~/zap-claude/zap.py local --modelo base`. Ou use uma chave (INSTALAR.md 3a).
+Para voltar ao `small`: `python3 ~/zap-claude/zap.py local --modelo small`.
+
+## `zap.py local` falhou
+- "não consegui instalar o uv" → sem internet, ou o `curl` foi bloqueado. Tentar de novo; se persistir, instalar o uv pelo site astral.sh/uv e repetir.
+- "instalação falhou" → mostre as últimas linhas. Em geral é internet. Repetir o comando resolve; ele continua de onde parou.
+- "download do modelo falhou" → internet. Repetir.

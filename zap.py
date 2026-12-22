@@ -14,12 +14,13 @@ Uso:
   python3 zap.py ler --horas 12 --midia               # imprime o caminho local de fotos, documentos e vídeos
   python3 zap.py ler "grupo x" --horas 6 --frames 6   # extrai 6 quadros de cada vídeo (precisa de ffmpeg)
   python3 zap.py doctor                               # checa WhatsApp Desktop, banco, chave, ffmpeg
+  python3 zap.py local                                # transcrição local sem conta nenhuma (faster-whisper)
 
 Transcrição de áudio, três jeitos (o script usa o primeiro disponível: openai → gemini → local):
   {"openai_api_key": "sk-..."}      em ~/zap-claude/config.json ou variável OPENAI_API_KEY
   {"gemini_api_key": "AIza..."}     ou variável GEMINI_API_KEY
-  local, sem conta nenhuma:         brew install whisper-cpp ffmpeg  +  python3 zap.py modelo small
-  {"transcricao": "local"}          força o local mesmo havendo chave
+  local, sem conta nenhuma:         python3 zap.py local   (instala faster-whisper num .venv e baixa o modelo small)
+  {"transcricao": "local"}          força o local mesmo havendo chave; {"whisper_local_model": "base|small|medium"}
 Horários no fuso do Mac.
 """
 import argparse
@@ -46,8 +47,11 @@ CONFIG = CASA / "config.json"
 CACHE_TXT = CASA / "cache" / "transcricoes"
 CACHE_FRAMES = CASA / "cache" / "frames"
 MODELOS = CASA / "modelos"
-MODELOS_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{}.bin"
-MODELOS_MB = {"tiny": 75, "base": 142, "small": 466, "medium": 1500, "large-v3-turbo": 1600}
+VENV = CASA / ".venv"
+VENV_PY = VENV / "bin" / "python"
+HELPER = Path(__file__).resolve().parent / "local_fw.py"
+MODELOS_MB = {"tiny": 75, "base": 145, "small": 485, "medium": 1500, "large-v3": 3100}
+UV_INSTALL = "https://astral.sh/uv/install.sh"
 EPOCH = 978307200  # Core Data: segundos desde 2001-01-01
 TZ = datetime.now().astimezone().tzinfo
 
@@ -157,47 +161,25 @@ def gemini(caminho, key):
         return ""
 
 
-def modelo_local():
-    """Caminho do modelo ggml configurado ou o maior que houver em modelos/ ao lado do script."""
-    cfg = config().get("whisper_local_model")
-    if cfg and Path(cfg).expanduser().exists():
-        return Path(cfg).expanduser()
-    ordem = ["large-v3-turbo", "medium", "small", "base", "tiny"]
-    for nome in ordem:
-        f = MODELOS / f"ggml-{nome}.bin"
-        if f.exists():
-            return f
-    return None
+def modelo_local_nome():
+    return config().get("whisper_local_model") or "small"
 
 
-def whisper_cli():
-    return shutil.which("whisper-cli") or shutil.which("whisper-cpp")
+def modelo_local_pronto(nome=None):
+    nome = nome or modelo_local_nome()
+    return any(MODELOS.glob(f"models--*faster-whisper-{nome}")) if MODELOS.exists() else False
 
 
 def whisper_local(caminho):
-    """whisper.cpp no próprio Mac: converte para wav 16 kHz mono e transcreve. Sem internet."""
-    modelo, cli = modelo_local(), whisper_cli()
-    if not cli:
-        return "[transcrição local: whisper-cli ausente (brew install whisper-cpp)]"
-    if not modelo:
-        return "[transcrição local: sem modelo (python3 zap.py modelo small)]"
-    if not shutil.which("ffmpeg"):
-        return "[transcrição local: ffmpeg ausente (brew install ffmpeg)]"
-    wav = Path(tempfile.gettempdir()) / f"zap_{uuid.uuid4().hex}.wav"
-    try:
-        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(caminho), "-ar", "16000", "-ac", "1",
-                            "-c:a", "pcm_s16le", str(wav)], capture_output=True)
-        if r.returncode != 0:
-            return f"[transcrição local: ffmpeg falhou: {r.stderr.decode(errors='replace')[:120]}]"
-        threads = str(max(2, (os.cpu_count() or 4) - 1))
-        r = subprocess.run([cli, "-m", str(modelo), "-l", "pt", "-t", threads, "-nt", "-np", "-f", str(wav)],
-                           capture_output=True, timeout=900)
-        texto = " ".join(l.strip() for l in r.stdout.decode(errors="replace").splitlines() if l.strip())
-        if r.returncode != 0 and not texto:
-            return f"[transcrição local falhou: {r.stderr.decode(errors='replace')[-160:]}]"
-        return texto
-    finally:
-        wav.unlink(missing_ok=True)
+    """faster-whisper dentro do .venv ao lado do script. Sem internet depois de instalado."""
+    if not VENV_PY.exists():
+        return "[transcrição local: rode python3 zap.py local]"
+    r = subprocess.run([str(VENV_PY), "-I", str(HELPER), str(caminho), modelo_local_nome(), str(MODELOS)],
+                       capture_output=True, timeout=1800)
+    texto = r.stdout.decode(errors="replace").strip()
+    if r.returncode != 0:
+        return f"[transcrição local falhou: {r.stderr.decode(errors='replace').strip().splitlines()[-1][:160]}]"
+    return texto or "[áudio sem fala]"
 
 
 def modo_transcricao():
@@ -208,7 +190,7 @@ def modo_transcricao():
         return "openai"
     if chave("gemini_api_key"):
         return "gemini"
-    if whisper_cli() and modelo_local():
+    if VENV_PY.exists() and modelo_local_pronto():
         return "local"
     return None
 
@@ -243,7 +225,7 @@ def transcricao(pk, rel, tipo):
     arq = WA / "Message" / rel if rel else None
     if not arq or not arq.exists():
         return None
-    if tipo == VIDEO:
+    if tipo == VIDEO and modo_transcricao() != "local":
         tmp = Path(tempfile.gettempdir()) / f"zap_{pk}.mp3"
         arq = audio_do_video(arq, tmp)
         if not arq:
@@ -384,25 +366,44 @@ def cmd_ler(a):
         print("(nada nessa janela)")
 
 
-def cmd_modelo(a):
-    """Baixa um modelo do whisper.cpp para modelos/ ao lado do script."""
-    nome = a.nome
+def uv_bin():
+    return shutil.which("uv") or (str(Path.home() / ".local/bin/uv") if (Path.home() / ".local/bin/uv").exists() else None)
+
+
+def cmd_local(a):
+    """Instala a transcrição local: uv (se faltar) → .venv com Python 3.12 → faster-whisper → modelo."""
+    nome = a.modelo
     if nome not in MODELOS_MB:
         sys.exit(f"modelo desconhecido: {nome}. Opções: {', '.join(MODELOS_MB)}")
+    uv = uv_bin()
+    if not uv:
+        print("instalando o uv (gerenciador de Python, da Astral), uma vez só ...")
+        r = subprocess.run(f"curl -LsSf {UV_INSTALL} | sh", shell=True, capture_output=True)
+        uv = uv_bin()
+        if not uv:
+            sys.exit(f"não consegui instalar o uv: {r.stderr.decode(errors='replace')[-300:]}")
+    if not VENV_PY.exists():
+        print("criando o ambiente Python em .venv ...")
+        r = subprocess.run([uv, "venv", "-q", "-p", "3.12", str(VENV)], capture_output=True)
+        if r.returncode != 0:
+            sys.exit(f"uv venv falhou: {r.stderr.decode(errors='replace')[-300:]}")
+    print("instalando faster-whisper (pode levar 1 a 3 minutos) ...")
+    r = subprocess.run([uv, "pip", "install", "-q", "--python", str(VENV_PY), "faster-whisper"], capture_output=True)
+    if r.returncode != 0:
+        sys.exit(f"instalação falhou: {r.stderr.decode(errors='replace')[-400:]}")
     MODELOS.mkdir(parents=True, exist_ok=True)
-    destino = MODELOS / f"ggml-{nome}.bin"
-    if destino.exists():
-        return print(f"já existe: {destino}")
-    print(f"baixando ggml-{nome}.bin (~{MODELOS_MB[nome]} MB) para {MODELOS} ...")
-    tmp = destino.with_suffix(".part")
-    def prog(bl, bs, tot):
-        if tot > 0 and bl % 200 == 0:
-            print(f"\r  {min(bl * bs, tot) / 1e6:6.0f} / {tot / 1e6:.0f} MB", end="", flush=True)
-    urllib.request.urlretrieve(MODELOS_URL.format(nome), tmp, prog)
-    tmp.rename(destino)
-    print(f"\npronto: {destino}")
-    if not whisper_cli():
-        print("falta o programa: brew install whisper-cpp ffmpeg")
+    print(f"baixando o modelo {nome} (~{MODELOS_MB[nome]} MB), uma vez só ...")
+    r = subprocess.run([str(VENV_PY), "-I", str(HELPER), "--baixar", nome, str(MODELOS)], capture_output=True)
+    if r.returncode != 0:
+        sys.exit(f"download do modelo falhou: {r.stderr.decode(errors='replace')[-300:]}")
+    print(r.stdout.decode().strip())
+    cfg = config()
+    if nome != "small" or cfg.get("whisper_local_model"):
+        cfg["whisper_local_model"] = nome
+        CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        CONFIG.chmod(0o600)
+    print(f"pronto. transcrição de áudio agora: {modo_transcricao()}"
+          + ("" if modo_transcricao() == "local" else '  (há chave configurada; para forçar o local, "transcricao": "local" no config.json)'))
 
 
 def cmd_doctor(_a):
@@ -419,10 +420,9 @@ def cmd_doctor(_a):
             print(f"FALTA {e}")
     print(f"{ok(chave('openai_api_key'))} openai_api_key   {ok(chave('gemini_api_key'))} gemini_api_key   "
           f"(em {CONFIG} ou variável de ambiente)")
-    m = modelo_local()
-    print(f"{ok(whisper_cli())} whisper-cli (local: brew install whisper-cpp)   {ok(m)} modelo local"
-          f"{' ' + m.name if m else ' (python3 zap.py modelo small)'}")
-    print(f"{ok(shutil.which('ffmpeg'))} ffmpeg (vídeo e transcrição local: brew install ffmpeg)")
+    print(f"{ok(VENV_PY.exists())} transcrição local instalada (.venv)   {ok(modelo_local_pronto())} modelo local "
+          f"{modelo_local_nome()}{'' if VENV_PY.exists() else '   (python3 zap.py local)'}")
+    print(f"{ok(shutil.which('ffmpeg'))} ffmpeg (só para vídeo: brew install ffmpeg)")
     modo = modo_transcricao()
     print(f"{ok(modo)} transcrição de áudio: {modo or 'nenhuma configurada (texto funciona; áudio fica sem transcrever)'}")
     rodando = subprocess.run(["pgrep", "-x", "WhatsApp"], capture_output=True).returncode == 0
@@ -453,9 +453,9 @@ def main():
 
     sub.add_parser("doctor", help="checa a instalação").set_defaults(f=cmd_doctor)
 
-    mo = sub.add_parser("modelo", help="baixa um modelo do whisper.cpp para transcrição local")
-    mo.add_argument("nome", nargs="?", default="small", help="tiny, base, small (padrão), medium, large-v3-turbo")
-    mo.set_defaults(f=cmd_modelo)
+    lo = sub.add_parser("local", help="instala a transcrição local (faster-whisper), sem conta nenhuma")
+    lo.add_argument("--modelo", default="small", help="tiny, base, small (padrão), medium, large-v3")
+    lo.set_defaults(f=cmd_local)
 
     a = ap.parse_args()
     a.f(a)

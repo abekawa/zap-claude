@@ -42,7 +42,7 @@ Pergunte ao dono qual das três ele quer. Se ele não souber, explique em uma fr
 
 - **OpenAI**: precisa de chave (platform.openai.com → API keys); custa centavos por minuto de áudio; melhor qualidade.
 - **Gemini**: precisa de chave do Google AI Studio; tem faixa grátis.
-- **Local**: sem conta nenhuma, o áudio não sai do Mac; precisa instalar programas e é mais lento.
+- **Local**: sem conta nenhuma, o áudio não sai do Mac; um comando instala; um pouco mais lento que a nuvem.
 
 ### 3a. Chave (OpenAI ou Gemini)
 
@@ -56,12 +56,25 @@ Explique: a chave da OpenAI começa com `sk-`. Se for Gemini, ela vai em `gemini
 O dono cola, salva (Cmd+S), fecha o TextEdit e avisa. Então rode `python3 ~/zap-claude/zap.py doctor` e confirme
 `transcrição de áudio: openai` (ou gemini). Nunca imprima o `config.json`.
 
-### 3b. Local (whisper.cpp)
+### 3b. Local (faster-whisper, sem conta nenhuma)
 
-1. `brew --version`. Se não houver Homebrew, explique que o dono vai instalá-lo pelo site brew.sh (pede a senha do Mac, demora alguns minutos), dê o comando do site oficial e pare até ele confirmar.
-2. `brew install whisper-cpp ffmpeg`. Em Mac com processador Intel o Homebrew pode ter que compilar dependências (cmake, libomp) e isso leva de 30 a 60 minutos. Avise que é normal, rode em segundo plano e siga para o passo 4 enquanto compila; volte aqui depois.
-3. `python3 ~/zap-claude/zap.py modelo small` (uns 470 MB, uma vez). Mac muito lento → `base` (140 MB).
-4. `python3 ~/zap-claude/zap.py doctor` deve mostrar `OK  whisper-cli`, `OK  modelo local` e `transcrição de áudio: local`.
+Um comando. Ele instala o `uv` (gerenciador de Python) se faltar, cria um ambiente em `~/zap-claude/.venv`,
+instala o faster-whisper e baixa o modelo `small` (uns 485 MB). Não usa Homebrew nem precisa de ffmpeg.
+
+```bash
+python3 ~/zap-claude/zap.py local
+```
+
+Leva de 2 a 5 minutos, conforme a internet. Avise o dono que é normal. Depois:
+
+```bash
+python3 ~/zap-claude/zap.py doctor
+```
+
+deve mostrar `OK  transcrição local instalada`, `OK  modelo local small` e `transcrição de áudio: local`.
+Medido num Mac mini Intel de 2018: um áudio de 20 s leva uns 10 s para virar texto. Mac muito lento →
+`python3 ~/zap-claude/zap.py local --modelo base` (mais rápido, um pouco menos preciso). Mais precisão →
+`--modelo medium` (1,5 GB, 3 a 4 vezes mais lento).
 
 ### 3c. Nenhuma
 

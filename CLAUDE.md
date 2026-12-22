@@ -24,6 +24,6 @@ de todas as conversas dele para que você responda ao que ele pedir.
 3. **Privacidade.** Não copie conteúdo de conversas para arquivos, notas, memória ou qualquer lugar fora desta
    resposta, a não ser que o dono peça. Mostre só o que ele pediu.
 4. Chaves de API ficam em `~/zap-claude/config.json`. Nunca imprima a chave, nem a copie para outro lugar.
-   Se a transcrição for local (whisper.cpp), não há chave: o áudio não sai do Mac, e um áudio de 1 minuto pode levar
-   de 10 a 60 segundos para transcrever. Avise o dono que vai demorar quando houver muitos áudios.
+   Se a transcrição for local (faster-whisper), não há chave: o áudio não sai do Mac, e um áudio de 1 minuto leva
+   uns 20 a 30 segundos num Mac Intel antigo. Avise o dono que vai demorar quando houver muitos áudios.
 5. Responda em português, direto e curto. Primeiro o que importa (quem pediu o quê, o que ficou pendente), depois detalhes.
