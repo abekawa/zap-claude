@@ -1,0 +1,6 @@
+config.json
+cache/
+modelos/
+__pycache__/
+*.part
+.DS_Store
